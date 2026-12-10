@@ -10,7 +10,11 @@ const config = {
     'Documentation your users trust and AI agents retrieve.',
   favicon: 'img/sujathar.png',
   url: 'https://rsujathacse.github.io',
-  baseUrl: '/',
+  // Production builds use '/'. The staging build sets DOCS_BASE_URL to
+  // '/sujatha-portfolio/' so it works at rsujathacse.github.io/sujatha-portfolio/.
+  baseUrl: process.env.DOCS_BASE_URL || '/',
+  // Keep the staging copy out of search results so it never competes with production.
+  noIndex: Boolean(process.env.DOCS_BASE_URL),
   trailingSlash: true,   // ← ADD HERE
 
   organizationName: 'rsujathacse',

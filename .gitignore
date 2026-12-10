@@ -33,3 +33,7 @@ aether-mesh/docs/hugo/.hugo_build.lock
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Local staging/production build outputs (see .github/workflows/deploy.yml)
+/build-production
+/build-staging
