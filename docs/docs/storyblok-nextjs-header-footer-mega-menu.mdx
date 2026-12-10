@@ -1,0 +1,1062 @@
+---
+title: Build an editor-friendly header and footer with a multi-level mega menu in Storyblok and Next.js
+sidebar_label: Storyblok and Next.js mega menu
+description: Move the header, footer, and a three-level mega menu into Storyblok, so editors manage navigation without a developer, and render it in Next.js 16 with live preview in the Visual Editor.
+keywords: [Storyblok, Next.js, mega menu, headless CMS, content modeling, Visual Editor, React, TypeScript, Tailwind CSS]
+image: /img/storyblok-mega-menu/thumbnail.png
+pagination_next: null
+pagination_prev: null
+---
+
+# Build an editor-friendly header and footer with a multi-level mega menu in Storyblok and Next.js
+
+A website's header and footer appear on every page. Many teams store them in code. Every label change becomes a development task. Editors can't change navigation data safely, so even a simple edit like renaming a link becomes a developer request.
+
+| Problem | Effect |
+| --- | --- |
+| Editors depend on developers for label and link changes | Small edits wait on a pull request, a review, and a deployment |
+| Menu data lives in several places | The header and footer drift apart |
+| Deep menus have no clear data structure | The menu is hard to maintain |
+| Editors can't preview changes | Mistakes are found only after the change goes live |
+
+This tutorial moves the header, footer, and a three-level menu into Storyblok, so editors manage navigation without a developer. You model the content, build the editing experience, and render the result in Next.js. By the end of this tutorial, an editor can add a third-level link, reorder menu items, and publish without a code change. Each edit shows up live in the Storyblok Visual Editor.
+
+A mega menu is a large dropdown panel that groups links under headings, and needs nested data with several levels. Teams store that data in a JavaScript Object Notation (JSON) file or a component. The tutorial uses four building blocks:
+
+- **One story:** A single Storyblok story stores all navigation content.
+- **A schema:** The schema limits what editors can add, so the structure stays valid.
+- **Live preview:** The Visual Editor displays each change as the editor types.
+- **A Next.js frontend:** The frontend reads the story and renders the header, the menus, and the footer.
+
+## Project overview
+
+The tutorial uses Trailhead, a fictional outdoor gear brand. The project contains five parts:
+
+- A header with a logo, four menu items, and a call-to-action button
+- A mega menu with grouped links and a promo card
+- A single-level dropdown for secondary links
+- A footer with link columns, social links, and legal links
+- Live preview inside the Storyblok Visual Editor
+
+![The Trailhead navigation plan: a global_settings content type splits into a Header with nav_item blocks (nav_group, nav_link, featured_card, and single dropdown children) and a Footer with footer_column blocks that hold nav_link blocks.](/img/storyblok-mega-menu/content-model.png)
+
+The table below lists the four top-level items:
+
+| Menu item | Menu type | Dropdown content |
+| --- | --- | --- |
+| Shop | Mega menu | Two groups, six links, and one promo card |
+| Guides | Mega menu | Two groups and four links |
+| About | Single-level dropdown | Three links |
+| Contact | Plain link | None |
+
+This tutorial was tested on the following setup:
+
+| Tool | Version / Value |
+| --- | --- |
+| Next.js (App Router, Turbopack) | 16.4.0 |
+| React and React DOM | 19.3.0 |
+| TypeScript | 5.x |
+| Tailwind CSS | 4.x, with `@tailwindcss/postcss` 4.3.3 |
+| `@storyblok/react` | 7.3.1 |
+| Node.js | 24.21.0 |
+| Storyblok space | EU region |
+
+## Prerequisites
+
+The tutorial requires these accounts and tools:
+
+- A Storyblok account
+- Node.js 20.9 or later, the minimum version for Next.js 16, and npm
+- A code editor, such as Visual Studio Code
+- Basic knowledge of React and TypeScript
+
+## Content modeling
+
+Content modeling defines how Storyblok stores navigation data. The model controls three factors:
+
+- What editors can add
+- How deep a menu can grow
+- How much code the frontend needs
+
+:::note
+
+A Space is a Storyblok project that holds content, components, and settings. The Starter plan includes every feature that this tutorial uses. The steps assume a Space in the EU region, so set the `region` option in the Storyblok client to match the region of your Space.
+
+:::
+
+The model uses two kinds of blocks:
+
+- A **content type** is a block that forms the root of a story.
+- A **nestable block** is a reusable block that lives inside other blocks.
+
+A **field** is a configurable content input inside either kind of block. The table below lists the six components:
+
+| Component | Block type | Role | Key fields |
+| --- | --- | --- | --- |
+| `global_settings` | Content type | Stores all header and footer content | `logo`, `nav_items`, `cta_label`, `cta_link`, `columns`, `social_links`, `legal_links`, `copyright` |
+| `nav_item` | Nestable block | Stores a top-level menu item | `label`, `link`, `children`, `featured_card` |
+| `nav_group` | Nestable block | Stores a group of links in a dropdown | `title`, `links` |
+| `nav_link` | Nestable block | Stores one link | `label`, `link` |
+| `featured_card` | Nestable block | Stores one promo card | `image`, `title`, `link` |
+| `footer_column` | Nestable block | Stores one footer column | `title`, `links` |
+
+The `nav_item` block covers three menu types, depending on what an editor adds to its **Dropdown content** field (`children`):
+
+| Menu type | Dropdown content |
+| --- | --- |
+| Mega menu | `nav_group` blocks, each holding links |
+| Single-level dropdown | `nav_link` blocks |
+| Plain link | Nothing |
+
+### Design decisions
+
+Five decisions shape the model:
+
+- A single global story keeps the header and footer in one place.
+- One block per menu level keeps the depth predictable.
+- A shared `nav_link` block serves the menu and the footer.
+- Restricted block lists guide editors toward valid choices.
+- Two tabs, **Header** and **Footer**, separate the two areas that editors manage.
+
+## Build the content model in Storyblok
+
+The model lives in the **Block library** in the space. Create the components from the bottom of the tree to the top, so each parent can reference its children.
+
+### Create the components
+
+Select **New block**, enter the technical name, and choose the block type for each component in the table below. The names use lowercase letters and underscores to match the frontend code.
+
+| Component | Block type | Fields and field types |
+| --- | --- | --- |
+| `nav_link` | Nestable block | `label` (Text), `link` (Link) |
+| `featured_card` | Nestable block | `image` (Asset), `title` (Text), `link` (Link) |
+| `nav_group` | Nestable block | `title` (Text), `links` (Blocks) |
+| `nav_item` | Nestable block | `label` (Text), `link` (Link), `children` (Blocks), `featured_card` (Blocks) |
+| `footer_column` | Nestable block | `title` (Text), `links` (Blocks) |
+| `global_settings` | Content type | `logo` (Asset), `nav_items` (Blocks), `cta_label` (Text), `cta_link` (Link), `columns` (Blocks), `social_links` (Blocks), `legal_links` (Blocks), `copyright` (Text) |
+
+A Link field stores either an internal link or an external uniform resource locator (URL). In `global_settings`, create two tabs named **Header** and **Footer**. Assign `logo`, `nav_items`, `cta_label`, and `cta_link` to **Header**, and assign the remaining fields to **Footer**.
+
+### Restrict the nestable blocks
+
+A Blocks field accepts any block by default. Restrict each field so that editors add only valid blocks. Open the field, select **Manage access to nestable blocks**, set the list to **Allowed items**, and choose the blocks from the table below:
+
+| Component | Field | Allowed blocks |
+| --- | --- | --- |
+| `global_settings` | `nav_items` | `nav_item` |
+| `global_settings` | `columns` | `footer_column` |
+| `global_settings` | `social_links` | `nav_link` |
+| `global_settings` | `legal_links` | `nav_link` |
+| `nav_item` | `children` | `nav_group`, `nav_link` |
+| `nav_item` | `featured_card` | `featured_card` |
+| `nav_group` | `links` | `nav_link` |
+| `footer_column` | `links` | `nav_link` |
+
+Set **Allowed maximum** to one on `featured_card`, so each menu item holds at most one promo card. Leave **Allowed minimum** empty on the optional fields.
+
+### Add editor guidance
+
+Each field needs a **Display name** and a **Description**. Editors read these labels every time they edit the menu, so clear text prevents mistakes. Select **Required field** on mandatory values that every menu item needs. The table below shows the guidance for the main fields:
+
+| Field | Display name | Required | Description |
+| --- | --- | --- | --- |
+| `nav_link.label` | Link text | Yes | The text visitors view, for example, "Tents." |
+| `nav_link.link` | Destination | Yes | Pick a page from the site, or paste an external URL. Turn on "new tab" for external sites. |
+| `nav_group.title` | Group title | Yes | The heading shown above this group of links in the menu. |
+| `nav_item.label` | Menu label | Yes | The top-level text in the header, for example, "Shop." |
+| `nav_item.link` | Link | No | Leave empty if this item only opens a dropdown. |
+| `nav_item.children` | Dropdown content | No | Add groups for a mega menu, or links for a single-level dropdown. Leave empty for a plain link. |
+| `nav_item.featured_card` | Promo card | No | Optional. One card is shown beside the mega menu. |
+| `global_settings.nav_items` | Main menu | No | Add and reorder top-level menu items. The first item appears on the left. |
+
+On the `link` field of `nav_link`, select **Allow links to open in a new tab**, so editors decide the behavior for each link. In **Config** of each block, set a readable **Display name**: for example, "Navigation Item" for `nav_item`. The block picker shows these names to editors.
+
+### Enter the content
+
+A **story** is a content entry that Storyblok builds from a content type. The navigation lives in one story that uses the `global_settings` content type. To create the content, complete these steps:
+
+1. Open **Content** and create two stories with the **Page** content type: About (slug `about`) and Contact (slug `contact`).
+2. Create a story named **Global Settings** with the `global_settings` content type at the root of the content tree, so the slug stays `global-settings`.
+3. In the **Header**, upload the logo, then add four **Navigation Item** blocks under **Main menu**: Shop, Guides, About, and Contact.
+4. Enter the groups and links from the table that follows this list. Select **Internal link** for pages that exist, such as About and Contact. Select **URL** for paths such as `/shop/tents`.
+5. In the **Footer**, add three **Footer Column** blocks, two social links, two legal links, and the copyright text.
+6. Select **Save**, then **Publish**.
+
+| Menu items | Groups and links |
+| --- | --- |
+| Shop | Camping (Tents, Sleeping Bags, Stoves), and Hiking (Backpacks, Boots, Trekking Poles), a New Arrivals promo card |
+| Guides | Beginner Guides (Getting Started, Packing Lists), and Trip Planning (Trail Maps, Seasonal Tips) |
+| About | Our Story, Team, and Careers as direct links |
+| Contact | No dropdown content |
+| Footer columns | Shop, Company, and Support with three links each |
+
+When you add a block inside the **Dropdown content**, the **Insert block** panel lists only **Navigation Group** and **Navigation Link**, as the image below shows.
+
+![The Insert block panel showing only Navigation Group and Navigation Link.](/img/storyblok-mega-menu/insert-block-panel.png)
+
+The panel mirrors the restrictions from the previous section, so editors add only valid blocks.
+
+## Set up the project
+
+The setup covers the Next.js app, the Storyblok access token, and two configuration changes for Next.js 16.
+
+### Create the app
+
+Run the following command in a terminal and confirm the prompt that asks to install `create-next-app`:
+
+```bash
+npx create-next-app@latest trailhead-nav --typescript --tailwind --app --eslint
+```
+
+Open the new folder and install the Storyblok package:
+
+```bash
+cd trailhead-nav
+npm install @storyblok/react
+```
+
+In the Storyblok space, open **Settings → Access tokens** and copy the **Preview** token. Create a file named `.env.local` in the project root and add the token:
+
+```bash title=".env.local"
+NEXT_PUBLIC_STORYBLOK_TOKEN=your_preview_token_here
+```
+
+The `NEXT_PUBLIC_` prefix exposes the token to the browser, and a Preview token grants access to draft content. Use a Public token and published content in a deployed site.
+
+:::caution
+
+Keep your access tokens private. Never share a token in public code, screenshots, or repositories. Refer to the Storyblok [access tokens documentation](https://www.storyblok.com/docs/concepts/access-tokens) for the differences between token types and how to manage them.
+
+:::
+
+### Adjust the configuration
+
+To ensure compatibility with `@storyblok/react`, update `next.config.ts` and configure PostCSS for Tailwind CSS:
+
+1. Replace the contents of `next.config.ts` with a base configuration:
+
+   ```ts title="next.config.ts"
+   import type { NextConfig } from "next";
+
+   const nextConfig: NextConfig = {};
+
+   export default nextConfig;
+   ```
+
+2. Install the PostCSS plugin for Tailwind CSS:
+
+   ```bash
+   npm install --save-dev @tailwindcss/postcss
+   ```
+
+3. Create `postcss.config.mjs` in the project root:
+
+   ```js title="postcss.config.mjs"
+   const config = {
+     plugins: {
+       "@tailwindcss/postcss": {},
+     },
+   };
+
+   export default config;
+   ```
+
+4. Ensure `app/globals.css` starts with `@import "tailwindcss";`.
+5. Start the dev server with the command:
+
+   ```bash
+   npm run dev
+   ```
+
+6. Open `http://localhost:3000` in your browser.
+
+## Fetch the content in Next.js
+
+The frontend reads the Global Settings story through Storyblok's Content Delivery API. The API returns published or draft content as JSON.
+
+### Connect the client
+
+Create `lib/storyblok.ts` to initialize the client and export a function that fetches the story. The `version` option selects draft content in development and published content in production:
+
+```ts title="lib/storyblok.ts"
+import { storyblokInit, apiPlugin } from "@storyblok/react/rsc";
+
+export const getStoryblokApi = storyblokInit({
+  accessToken: process.env.NEXT_PUBLIC_STORYBLOK_TOKEN,
+  use: [apiPlugin],
+  apiOptions: { region: "eu" },
+});
+
+export async function fetchGlobalSettings() {
+  const client = getStoryblokApi();
+  const { data } = await client.get("cdn/stories/global-settings", {
+    version: process.env.NODE_ENV === "development" ? "draft" : "published",
+  });
+  return data.story.content;
+}
+```
+
+The `region` option matches the EU region of the space. The `@storyblok/react/rsc` entry point supports React server components in the App Router.
+
+### Inspect the response
+
+To inspect the response, replace `app/page.tsx` with a test page that prints the story as JSON:
+
+```tsx title="app/page.tsx"
+import { fetchGlobalSettings } from "@/lib/storyblok";
+
+export default async function Home() {
+  const settings = await fetchGlobalSettings();
+
+  return <pre className="p-8 text-sm">{JSON.stringify(settings, null, 2)}</pre>;
+}
+```
+
+Run `npm run dev` and open `http://localhost:3000` in the browser. The page shows the content that editors entered, nested exactly as they built it:
+
+```json
+{
+  "component": "global_settings",
+  "cta_label": "Shop Now",
+  "nav_items": [
+    {
+      "component": "nav_item",
+      "label": "Shop",
+      "children": [
+        {
+          "component": "nav_group",
+          "title": "Camping",
+          "links": [
+            {
+              "component": "nav_link",
+              "label": "Tents",
+              "link": { "linktype": "url", "url": "/shop/tents" }
+            }
+            // ...
+          ]
+        }
+        // ...
+      ],
+      "featured_card": [
+        // ...
+      ]
+    }
+    // ...
+  ]
+}
+```
+
+### Define the types
+
+Create `lib/types.ts` to describe the response. The types mirror the six components from the content model:
+
+```ts title="lib/types.ts"
+export type StoryblokLink = {
+  url?: string;
+  cached_url?: string;
+  email?: string;
+  linktype: "story" | "url" | "email" | "asset";
+  target?: string;
+};
+
+export type StoryblokAsset = { filename: string; alt?: string };
+
+export type NavLink = {
+  _uid: string;
+  component: "nav_link";
+  label: string;
+  link: StoryblokLink;
+};
+
+export type NavGroup = {
+  _uid: string;
+  component: "nav_group";
+  title: string;
+  links: NavLink[];
+};
+
+export type FeaturedCard = {
+  _uid: string;
+  component: "featured_card";
+  title: string;
+  image: StoryblokAsset;
+  link: StoryblokLink;
+};
+
+export type NavItem = {
+  _uid: string;
+  component: "nav_item";
+  label: string;
+  link: StoryblokLink;
+  children: (NavGroup | NavLink)[];
+  featured_card: FeaturedCard[];
+};
+
+export type FooterColumn = {
+  _uid: string;
+  component: "footer_column";
+  title: string;
+  links: NavLink[];
+};
+
+export type GlobalSettings = {
+  logo: StoryblokAsset;
+  nav_items: NavItem[];
+  cta_label: string;
+  cta_link: StoryblokLink;
+  columns: FooterColumn[];
+  social_links: NavLink[];
+  legal_links: NavLink[];
+  copyright: string;
+};
+```
+
+### Resolve the links
+
+Storyblok returns two link formats, so one helper converts both into a path. Create `lib/links.ts`:
+
+```ts title="lib/links.ts"
+import type { StoryblokLink } from "./types";
+
+export function getLinkUrl(link?: StoryblokLink): string {
+  if (!link) return "";
+
+  if (link.linktype === "story") {
+    const path = link.cached_url ?? "";
+    if (!path) return "";
+    if (path === "home") return "/";
+    return path.startsWith("/") ? path : `/${path}`;
+  }
+
+  if (link.linktype === "email") {
+    return link.email ? `mailto:${link.email}` : "";
+  }
+
+  return link.url || link.cached_url || "";
+}
+
+export function isExternal(href: string): boolean {
+  return /^(https?:)?\/\//.test(href) || href.startsWith("mailto:");
+}
+```
+
+Create `components/Anchor.tsx` to render internal links with the Next.js `Link` component and external links with an `<a>` element. The component also reads the `target` property. When editors choose to open a link in a new tab, the component adds `rel="noopener noreferrer"`, which stops the new page from accessing or tracking the original tab.
+
+```tsx title="components/Anchor.tsx"
+import Link from "next/link";
+import type { StoryblokLink } from "@/lib/types";
+import { getLinkUrl, isExternal } from "@/lib/links";
+
+export default function Anchor({
+  link,
+  className,
+  children,
+}: {
+  link: StoryblokLink;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const href = getLinkUrl(link);
+  const extra =
+    link?.target === "_blank"
+      ? { target: "_blank", rel: "noopener noreferrer" }
+      : {};
+
+  if (!href) return <span className={className}>{children}</span>;
+  if (isExternal(href)) {
+    return (
+      <a href={href} className={className} {...extra}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link href={href} className={className} {...extra}>
+      {children}
+    </Link>
+  );
+}
+```
+
+## Render the header
+
+A **client component** is a React component that runs in the browser. The `Header` component is a client component because hover, focus, and toggle interactions need browser state. Create `components/Header.tsx`:
+
+```tsx title="components/Header.tsx"
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import type { GlobalSettings, NavGroup, NavItem, NavLink } from "@/lib/types";
+import { getLinkUrl } from "@/lib/links";
+import Anchor from "./Anchor";
+
+function splitChildren(item: NavItem) {
+  const children = item.children ?? [];
+  return {
+    groups: children.filter((c): c is NavGroup => c.component === "nav_group"),
+    links: children.filter((c): c is NavLink => c.component === "nav_link"),
+    card: item.featured_card?.[0],
+  };
+}
+
+const itemClass =
+  "inline-flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:text-emerald-700";
+
+export default function Header({ settings }: { settings: GlobalSettings }) {
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [expanded, setExpanded] = useState<number | null>(null);
+
+  return (
+    <header
+      className="relative z-40 border-b border-gray-200 bg-white"
+      onKeyDown={(e) => e.key === "Escape" && setOpenIndex(null)}
+    >
+      <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+        <Link href="/" aria-label="Trailhead home">
+          <img
+            src={settings.logo.filename}
+            alt="Trailhead"
+            className="h-10 w-auto"
+          />
+        </Link>
+
+        {/* Desktop navigation */}
+        <nav
+          className="hidden items-center gap-2 lg:flex"
+          aria-label="Main"
+          onMouseLeave={() => setOpenIndex(null)}
+        >
+          {settings.nav_items.map((item, i) => {
+            const { groups, links, card } = splitChildren(item);
+            const hasMenu = groups.length > 0 || links.length > 0;
+            const isOpen = openIndex === i;
+            const href = getLinkUrl(item.link);
+            const isSingleLevel = groups.length === 0 && links.length > 0;
+
+            return (
+              <div
+                key={item._uid}
+                className={isSingleLevel ? "relative" : ""}
+                onMouseEnter={() => setOpenIndex(hasMenu ? i : null)}
+                onFocus={() => setOpenIndex(hasMenu ? i : null)}
+              >
+                {hasMenu && !href ? (
+                  <button
+                    type="button"
+                    className={itemClass}
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenIndex(isOpen ? null : i)}
+                  >
+                    {item.label}
+                    <span aria-hidden className="text-xs">▾</span>
+                  </button>
+                ) : (
+                  <Anchor link={item.link} className={itemClass}>
+                    {item.label}
+                    {hasMenu && (
+                      <span aria-hidden className="text-xs">▾</span>
+                    )}
+                  </Anchor>
+                )}
+
+                {/* Mega menu */}
+                {isOpen && groups.length > 0 && (
+                  <div className="absolute inset-x-0 top-full border-b border-gray-200 bg-white shadow-lg">
+                    <div
+                      className="mx-auto grid max-w-7xl gap-8 px-6 py-8"
+                      style={{
+                        gridTemplateColumns: `repeat(${
+                          groups.length + (card ? 1 : 0)
+                        }, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {groups.map((group) => (
+                        <div key={group._uid}>
+                          <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                            {group.title}
+                          </p>
+                          <ul className="space-y-2">
+                            {group.links.map((l) => (
+                              <li key={l._uid}>
+                                <Anchor
+                                  link={l.link}
+                                  className="text-sm text-gray-800 hover:text-emerald-700"
+                                >
+                                  {l.label}
+                                </Anchor>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+
+                      {card && (
+                        <Anchor
+                          link={card.link}
+                          className="block overflow-hidden rounded-lg border border-gray-200"
+                        >
+                          <img
+                            src={card.image.filename}
+                            alt={card.title}
+                            className="h-32 w-full object-cover"
+                          />
+                          <span className="block p-3 text-sm font-semibold">
+                            {card.title}
+                          </span>
+                        </Anchor>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Single-level dropdown */}
+                {isOpen && isSingleLevel && (
+                  <ul className="absolute left-0 top-full w-56 rounded-md border border-gray-200 bg-white py-2 shadow-lg">
+                    {links.map((l) => (
+                      <li key={l._uid}>
+                        <Anchor
+                          link={l.link}
+                          className="block px-4 py-2 text-sm text-gray-800 hover:bg-gray-50 hover:text-emerald-700"
+                        >
+                          {l.label}
+                        </Anchor>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-3">
+          {settings.cta_label && (
+            <Anchor
+              link={settings.cta_link}
+              className="hidden rounded-full bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 sm:inline-block"
+            >
+              {settings.cta_label}
+            </Anchor>
+          )}
+          <button
+            type="button"
+            className="rounded-md p-2 text-xl text-gray-700 lg:hidden"
+            aria-label="Toggle menu"
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen(!mobileOpen)}
+          >
+            {mobileOpen ? "✕" : "☰"}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile accordion */}
+      {mobileOpen && (
+        <nav
+          className="border-t border-gray-200 px-6 py-4 lg:hidden"
+          aria-label="Mobile"
+        >
+          <ul className="divide-y divide-gray-100">
+            {settings.nav_items.map((item, i) => {
+              const { groups, links } = splitChildren(item);
+              const hasMenu = groups.length > 0 || links.length > 0;
+              const isExpanded = expanded === i;
+              const href = getLinkUrl(item.link);
+              const labelClass = "py-2 text-base font-medium text-gray-900";
+
+              return (
+                <li key={item._uid} className="py-2">
+                  <div className="flex items-center justify-between">
+                    {hasMenu && !href ? (
+                      <button
+                        type="button"
+                        className={labelClass}
+                        onClick={() => setExpanded(isExpanded ? null : i)}
+                      >
+                        {item.label}
+                      </button>
+                    ) : (
+                      <Anchor link={item.link} className={labelClass}>
+                        {item.label}
+                      </Anchor>
+                    )}
+                    {hasMenu && (
+                      <button
+                        type="button"
+                        aria-label={`Toggle ${item.label}`}
+                        aria-expanded={isExpanded}
+                        className="p-2 text-lg text-gray-600"
+                        onClick={() => setExpanded(isExpanded ? null : i)}
+                      >
+                        {isExpanded ? "−" : "+"}
+                      </button>
+                    )}
+                  </div>
+
+                  {isExpanded && (
+                    <div className="space-y-4 pb-2 pl-3">
+                      {groups.map((group) => (
+                        <div key={group._uid}>
+                          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                            {group.title}
+                          </p>
+                          <ul className="space-y-2">
+                            {group.links.map((l) => (
+                              <li key={l._uid}>
+                                <Anchor
+                                  link={l.link}
+                                  className="text-sm text-gray-800"
+                                >
+                                  {l.label}
+                                </Anchor>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                      {links.length > 0 && (
+                        <ul className="space-y-2">
+                          {links.map((l) => (
+                            <li key={l._uid}>
+                              <Anchor
+                                link={l.link}
+                                className="text-sm text-gray-800"
+                              >
+                                {l.label}
+                              </Anchor>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          {settings.cta_label && (
+            <Anchor
+              link={settings.cta_link}
+              className="mt-4 block rounded-full bg-emerald-700 px-5 py-3 text-center text-sm font-semibold text-white"
+            >
+              {settings.cta_label}
+            </Anchor>
+          )}
+        </nav>
+      )}
+    </header>
+  );
+}
+```
+
+The component handles four cases:
+
+- A mega menu for items whose children contain groups, with the promo card in the last column.
+- A single-level dropdown for items whose children contain only links.
+- A plain link for items without children.
+- An accordion on narrow screens, opened with the menu toggle.
+
+Replace the test page in `app/page.tsx` with a minimal home page:
+
+```tsx title="app/page.tsx"
+export default function Home() {
+  return (
+    <div className="mx-auto max-w-7xl px-6 py-16">
+      <h1 className="text-4xl font-bold">Trailhead</h1>
+      <p className="mt-4 text-gray-600">Gear and guides for your next trip.</p>
+    </div>
+  );
+}
+```
+
+Replace `app/layout.tsx` to fetch the settings and render the header:
+
+```tsx title="app/layout.tsx"
+import type { Metadata } from "next";
+import "./globals.css";
+import { fetchGlobalSettings } from "@/lib/storyblok";
+import Header from "@/components/Header";
+import type { GlobalSettings } from "@/lib/types";
+
+export const metadata: Metadata = {
+  title: "Trailhead",
+  description: "Outdoor gear and guides for your next trip",
+};
+
+export default async function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const settings: GlobalSettings = await fetchGlobalSettings();
+
+  return (
+    <html lang="en">
+      <body className="min-h-screen bg-white text-gray-900 antialiased">
+        <Header settings={settings} />
+        <main>{children}</main>
+      </body>
+    </html>
+  );
+}
+```
+
+Open `http://localhost:3000` and hover over **Shop**. The mega menu opens with the Camping and Hiking groups and the New Arrivals card.
+
+![The Shop mega menu with the Camping and Hiking groups and the New Arrivals promo card.](/img/storyblok-mega-menu/mega-menu-preview.png)
+
+## Render the footer
+
+The `Footer` component reads the same settings object, so a change in Storyblok updates the header and the footer together. Create `components/Footer.tsx`:
+
+```tsx title="components/Footer.tsx"
+import Link from "next/link";
+import type { GlobalSettings } from "@/lib/types";
+import Anchor from "./Anchor";
+
+export default function Footer({ settings }: { settings: GlobalSettings }) {
+  const { columns, social_links, legal_links, copyright, logo } = settings;
+
+  return (
+    <footer className="mt-16 border-t border-gray-200 bg-gray-50">
+      <div className="mx-auto max-w-7xl px-6 py-12">
+        <div className="grid gap-10 md:grid-cols-4">
+          <div>
+            <Link href="/" aria-label="Trailhead home">
+              <img src={logo.filename} alt="Trailhead" className="h-10 w-auto" />
+            </Link>
+            {social_links?.length > 0 && (
+              <ul className="mt-6 flex gap-4">
+                {social_links.map((s) => (
+                  <li key={s._uid}>
+                    <Anchor
+                      link={s.link}
+                      className="text-sm text-gray-600 hover:text-emerald-700"
+                    >
+                      {s.label}
+                    </Anchor>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {columns?.map((col) => (
+            <nav key={col._uid} aria-label={col.title}>
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                {col.title}
+              </p>
+              <ul className="space-y-2">
+                {col.links.map((l) => (
+                  <li key={l._uid}>
+                    <Anchor
+                      link={l.link}
+                      className="text-sm text-gray-800 hover:text-emerald-700"
+                    >
+                      {l.label}
+                    </Anchor>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
+        </div>
+
+        <div className="mt-10 flex flex-col gap-4 border-t border-gray-200 pt-6 text-sm text-gray-500 md:flex-row md:items-center md:justify-between">
+          <p>{copyright}</p>
+          {legal_links?.length > 0 && (
+            <ul className="flex gap-6">
+              {legal_links.map((l) => (
+                <li key={l._uid}>
+                  <Anchor link={l.link} className="hover:text-emerald-700">
+                    {l.label}
+                  </Anchor>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </footer>
+  );
+}
+```
+
+Add the footer to `app/layout.tsx`. The `flex-1` class on `main` keeps the footer at the bottom of short pages:
+
+```diff title="app/layout.tsx"
+  import Header from "@/components/Header";
++ import Footer from "@/components/Footer";
+  // ...
+-       <body className="min-h-screen bg-white text-gray-900 antialiased">
++       <body className="flex min-h-screen flex-col bg-white text-gray-900 antialiased">
+          <Header settings={settings} />
+-         <main>{children}</main>
++         <main className="flex-1">{children}</main>
++         <Footer settings={settings} />
+        </body>
+```
+
+## Set up live preview in the Visual Editor
+
+The **Visual Editor** is the Storyblok view that loads the website next to the content form. The **Storyblok Bridge** is a script that sends each unsaved change from the Visual Editor to the page. The Visual Editor and the bridge update the header as the editor types. Refer to the [Visual Editor documentation](https://www.storyblok.com/docs/concepts/visual-editor) for details.
+
+### Configure the Visual Editor
+
+Storyblok loads the preview over HTTPS and rejects `http://` addresses with the message "http:// is not allowed." Run the dev server with a local certificate:
+
+```bash
+npm run dev -- --experimental-https
+```
+
+Open `https://localhost:3000` in a browser tab once and accept the certificate warning, if the browser shows one. Then open **Settings → Visual Editor** in Storyblok, set **Location (default environment)** to `https://localhost:3000/`, and select **Save**.
+
+The Global Settings story has no page of its own, so the preview opens `/global-settings` and shows a 404 page. Open the story, select **Config** in the right toolbar, enter `/` in **Real path**, and select **Save story configuration**. The preview now loads the homepage, which contains the header and the footer.
+
+### Add the bridge
+
+Create `components/SiteShell.tsx`. The component keeps the settings in state, loads the bridge script only inside the editor, and replaces the state on each `input` event. A `change` or `published` event refreshes the route:
+
+```tsx title="components/SiteShell.tsx"
+"use client";
+
+import { useEffect, useState } from "react";
+import Script from "next/script";
+import { useRouter } from "next/navigation";
+import Header from "./Header";
+import Footer from "./Footer";
+import type { GlobalSettings } from "@/lib/types";
+
+type BridgeEvent = { story?: { content?: Record<string, unknown> } };
+type StoryblokBridgeType = {
+  on: (events: string[], cb: (event?: BridgeEvent) => void) => void;
+};
+
+declare global {
+  interface Window {
+    StoryblokBridge?: new () => StoryblokBridgeType;
+  }
+}
+
+export default function SiteShell({
+  settings: initialSettings,
+  children,
+}: {
+  settings: GlobalSettings;
+  children: React.ReactNode;
+}) {
+  const [settings, setSettings] = useState(initialSettings);
+  const [inEditor, setInEditor] = useState(false);
+  const router = useRouter();
+
+  // Keep state in sync when the server sends fresh data
+  useEffect(() => {
+    setSettings(initialSettings);
+  }, [initialSettings]);
+
+  // Storyblok adds a _storyblok parameter when the site loads in the editor
+  useEffect(() => {
+    if (window.location.search.includes("_storyblok")) {
+      setInEditor(true);
+    }
+  }, []);
+
+  function initBridge() {
+    if (!window.StoryblokBridge) return;
+    const bridge = new window.StoryblokBridge();
+
+    // Fires on every keystroke in the editor
+    bridge.on(["input"], (event) => {
+      const content = event?.story?.content;
+      if (content && content.component === "global_settings") {
+        setSettings(content as unknown as GlobalSettings);
+      }
+    });
+
+    // Fires after a save or publish
+    bridge.on(["published", "change"], () => router.refresh());
+  }
+
+  return (
+    <>
+      <Header settings={settings} />
+      <main className="flex-1">{children}</main>
+      <Footer settings={settings} />
+      {inEditor && (
+        <Script
+          src="https://app.storyblok.com/f/storyblok-v2-latest.js"
+          strategy="afterInteractive"
+          onLoad={initBridge}
+        />
+      )}
+    </>
+  );
+}
+```
+
+The component detects the editor through the `_storyblok` URL parameter that the Visual Editor adds to the preview address. Visitors never load the bridge script. Update `app/layout.tsx` to render `SiteShell` instead of `Header` and `Footer`:
+
+```diff title="app/layout.tsx"
+- import Header from "@/components/Header";
+- import Footer from "@/components/Footer";
++ import SiteShell from "@/components/SiteShell";
+  // ...
+        <body className="flex min-h-screen flex-col bg-white text-gray-900 antialiased">
+-         <Header settings={settings} />
+-         <main className="flex-1">{children}</main>
+-         <Footer settings={settings} />
++         <SiteShell settings={settings}>{children}</SiteShell>
+        </body>
+```
+
+### Check the preview
+
+Open the Global Settings story, select **Edit** in the right toolbar, and open the **Header**. Change the **Button text** from "Shop Now" to "Shop Today". The button in the preview updates as you type, before you save. Restore the original text afterward.
+
+## Test the editor workflow
+
+The workflow tests confirm that editors manage the navigation without code. Run these three tests in the Visual Editor:
+
+- **Add a third-level link.** Open **Shop → Camping**, add a **Navigation Link** with the text Lanterns and the URL `/shop/lanterns`, and check the mega menu in the preview.
+- **Reorder the menu.** Move About above Guides in the **Main menu** and check the header order.
+- **Add a menu item.** Add a **Navigation Item** with the label "Sale" and the URL `/sale`, check the new link in the header, and delete the item.
+
+After the first test, the Camping group lists four links: Tents, Sleeping Bags, Stoves, and Lanterns. Select **Save** and reload `https://localhost:3000` in a browser tab. The saved draft content appears on the site. Select **Publish** when the content is final. A deployed site reads the published version.
+
+The table below summarizes the editor tasks that need no code:
+
+| Editor task | Location in Storyblok | Result on the site |
+| --- | --- | --- |
+| Rename a menu item | **Menu label** in a Navigation Item | The header shows the new label |
+| Add a link to a group | **Links** in a Navigation Group | The mega menu lists the new link |
+| Reorder top-level items | **Main menu** in the Header | The header shows the new order |
+| Add a promo card | **Promo card** in a Navigation Item | The mega menu shows the card |
+| Change the header button | **Button text** and **Button link** | The header button updates |
+
+## Troubleshooting
+
+The table below lists problems that appear during setup, with the cause and the fix:
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| The message "http:// is not allowed" in the preview | The preview location starts with `http://` | Run `npm run dev -- --experimental-https` and set the location to `https://localhost:3000/` |
+| A 404 page in the preview | The story has no real path | Enter `/` in **Real path** on the **Config** panel of the story in the Storyblok dashboard |
+| A `Date.now()` error while prerendering | Cache Components rejects `Date.now()` in the Storyblok client | Replace `next.config.ts` with an empty configuration |
+| A preview that ignores typing in the editor | The bridge script doesn't load | Check that `SiteShell` wraps the page, then reload the Visual Editor |
+
+## Summary
+
+The tutorial moves the header, the footer, and a three-level menu out of code and into one Storyblok story. A schema of six components with restricted block lists keeps the structure valid, and the Visual Editor displays each change before it goes live. The Next.js frontend renders the story as a mega menu, a single-level dropdown, a plain link, a mobile accordion, and a footer.
+
+## Future scope
+
+Five extensions build on this foundation:
+
+- Translate the labels and links for each language with the internationalization settings under **Settings → Internationalization**.
+- Schedule seasonal menu changes with Storyblok Releases.
+- Deploy the site with a Public token, and revalidate the content with Storyblok Webhooks when editors publish.
+- Generate TypeScript types from the component schema with the Storyblok CLI, to replace the handwritten types.
+- Improve keyboard and screen reader support in the mega menu, like arrow-key navigation and a focus trap in the mobile menu.

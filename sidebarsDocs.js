@@ -2,6 +2,7 @@
 const sidebars = {
   docsSidebar: [
     'intro',
+    'storyblok-nextjs-header-footer-mega-menu',
     'camunda-8-zero-downtime-kubernetes-upgrade-runbook',
     'aether-mesh-self-qualifying-zero-trust',
     'helios-hybrid-eda-job-fabric',
