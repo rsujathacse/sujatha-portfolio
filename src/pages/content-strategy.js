@@ -26,7 +26,7 @@ export default function ContentStrategy() {
           </p>
 
           <a
-            href="/docs/strategy/full-funnel-technical-content-strategy"
+            href="/docs/full-funnel-technical-content-strategy/"
             className={styles.button}
           >
             Explore the Full Framework →
